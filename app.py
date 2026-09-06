@@ -242,16 +242,19 @@ def aplicar_pagos_a_intereses(periodos, pagos):
         if monto <= 0:
             continue
 
-        # Encontrar el periodo que corresponde a esta fecha de pago
-        # Se asigna al periodo con la fecha de vencimiento mas cercana
-        # (funciona tanto para pagos adelantados como atrasados)
-        periodo_idx = 0
-        min_diff = float('inf')
-        for idx, (fecha_periodo, _) in enumerate(periodos):
-            diff = abs((fecha_periodo - fecha_pago).days)
-            if diff < min_diff:
-                min_diff = diff
-                periodo_idx = idx
+        # Los pagos tardíos deben cubrir primero el período vencido más antiguo.
+        # Si no hay períodos vencidos, se asignan al vencimiento más cercano.
+        periodos_vencidos = [
+            idx for idx, (fecha_periodo, _) in enumerate(periodos)
+            if fecha_periodo <= fecha_pago and saldos[idx] > 0
+        ]
+        if periodos_vencidos:
+            periodo_idx = periodos_vencidos[0]
+        else:
+            periodo_idx = min(
+                range(len(periodos)),
+                key=lambda idx: abs((periodos[idx][0] - fecha_pago).days)
+            )
 
         restante_pago = float(monto)
         for idx in range(periodo_idx, len(periodos)):

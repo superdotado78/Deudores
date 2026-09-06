@@ -50,6 +50,15 @@ class TasaPorPeriodoTests(unittest.TestCase):
 
         self.assertEqual(app.aplicar_pagos_a_intereses(periodos, pagos), [0.0, 100.0])
 
+    def test_abono_en_periodo_actual_reduce_interes_vencido_primero(self):
+        periodos = [(date(2026, 8, 1), 100.0), (date(2026, 9, 1), 100.0)]
+        pagos = [(date(2026, 9, 6), 50.0)]
+
+        self.assertEqual(
+            app.aplicar_pagos_a_intereses(periodos, pagos),
+            [50.0, 100.0],
+        )
+
     def test_corta_el_calculo_al_ultimo_abono_a_capital(self):
         session = app.get_session()
         try:
