@@ -3,9 +3,16 @@ from datetime import date
 from unittest.mock import patch
 
 import app
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 
 class TasaPorPeriodoTests(unittest.TestCase):
+    def crear_sesion_temporal(self):
+        engine = create_engine("sqlite://")
+        app.Base.metadata.create_all(engine)
+        return engine, sessionmaker(bind=engine)()
+
     def test_usa_tasa_original_antes_de_la_fecha_de_vigencia(self):
         tasa_original = 10.0
         tasa_nueva = 15.0
@@ -84,6 +91,70 @@ class TasaPorPeriodoTests(unittest.TestCase):
             self.assertEqual(app.obtener_fecha_corte(session, prestamo.id), date(2026, 6, 30))
         finally:
             session.close()
+
+    def test_pago_total_capturado_como_capital_liquida_intereses(self):
+        engine, session = self.crear_sesion_temporal()
+        try:
+            class FrozenDate(date):
+                @classmethod
+                def today(cls):
+                    return cls(2026, 7, 5)
+
+            prestamo = app.Prestamo(
+                cliente="Pago total",
+                capital_inicial=100.0,
+                capital_actual=100.0,
+                tasa=10.0,
+                fecha_inicio="2026-04-05",
+            )
+            session.add(prestamo)
+            session.commit()
+
+            with patch.object(app, "date", FrozenDate):
+                app.aplicar_pago(session, prestamo.id, 130.0, 0.0, date(2026, 7, 5))
+                pago = session.query(app.Pago).filter_by(prestamo_id=prestamo.id).one()
+                deuda_interes, capital_real, _ = app.calcular_estado(session, prestamo.id)
+
+            self.assertEqual(pago.capital_pagado, 100.0)
+            self.assertEqual(pago.interes_pagado, 30.0)
+            self.assertAlmostEqual(deuda_interes + capital_real, 0.0)
+        finally:
+            session.close()
+            engine.dispose()
+
+    def test_reconoce_excedente_de_pagos_antiguos_registrados_como_capital(self):
+        engine, session = self.crear_sesion_temporal()
+        try:
+            class FrozenDate(date):
+                @classmethod
+                def today(cls):
+                    return cls(2026, 7, 5)
+
+            prestamo = app.Prestamo(
+                cliente="Pago histórico",
+                capital_inicial=100.0,
+                capital_actual=0.0,
+                tasa=10.0,
+                fecha_inicio="2026-04-05",
+            )
+            session.add(prestamo)
+            session.commit()
+            session.add(app.Pago(
+                prestamo_id=prestamo.id,
+                fecha="2026-06-05",
+                monto=120.0,
+                interes_pagado=0.0,
+                capital_pagado=120.0,
+            ))
+            session.commit()
+
+            with patch.object(app, "date", FrozenDate):
+                deuda_interes, capital_real, _ = app.calcular_estado(session, prestamo.id)
+
+            self.assertAlmostEqual(deuda_interes + capital_real, 0.0)
+        finally:
+            session.close()
+            engine.dispose()
 
     def test_david_fuentes_muestra_interes_pendiente_del_mes_actual(self):
         session = app.get_session()

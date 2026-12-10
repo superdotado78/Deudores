@@ -338,6 +338,16 @@ def calcular_estado(session, prestamo_id):
     for pago in pagos_interes:
         pagos.append((date.fromisoformat(pago.fecha), float(pago.interes_pagado or 0)))
 
+    # Algunos pagos antiguos se registraron completos como capital. El excedente
+    # sobre el capital original debe cubrir intereses, no dejar una deuda ficticia.
+    capital_restante = float(capital_inicial)
+    for pago in pagos_capital:
+        capital_pagado = max(0.0, float(pago.capital_pagado or 0))
+        excedente = max(0.0, capital_pagado - capital_restante)
+        if excedente > 0:
+            pagos.append((date.fromisoformat(pago.fecha), excedente))
+        capital_restante = max(0.0, capital_restante - capital_pagado)
+
     saldos = aplicar_pagos_a_intereses(periodos, pagos)
 
     # Solo contar periodos vencidos en la deuda (excluir el periodo actual/buffer)
@@ -347,6 +357,17 @@ def calcular_estado(session, prestamo_id):
 
 
 def aplicar_pago(session, prestamo_id, monto_capital, monto_interes, fecha_pago):
+    deuda_interes, capital_real, _ = calcular_estado(session, prestamo_id)
+    monto_total = max(0.0, float(monto_capital or 0)) + max(0.0, float(monto_interes or 0))
+    deuda_total = max(0.0, float(deuda_interes or 0)) + max(0.0, float(capital_real or 0))
+
+    if deuda_total > 0 and round(monto_total, 2) >= round(deuda_total, 2):
+        monto_interes = min(monto_total, max(0.0, float(deuda_interes or 0)))
+        monto_capital = min(
+            max(0.0, float(capital_real or 0)),
+            max(0.0, monto_total - monto_interes),
+        )
+
     pago = Pago(
         prestamo_id=prestamo_id,
         fecha=str(fecha_pago),
