@@ -17,8 +17,8 @@ if not database_url:
     proyecto_root = os.path.dirname(os.path.abspath(__file__))
     database_url = f"sqlite:///{os.path.join(proyecto_root, 'prestamos.db')}"
 
-if database_url.startswith("postgres://"):
-    database_url = database_url.replace("postgres://", "postgresql://", 1)
+if database_url.startswith(("postgres://", "postgresql://", "postgresql+psycopg://")):
+    database_url = "postgresql+psycopg2://" + database_url.split("://", 1)[1]
 
 # Engine
 if database_url.startswith("sqlite"):
@@ -27,7 +27,7 @@ if database_url.startswith("sqlite"):
         connect_args={"check_same_thread": False}
     )
     db_source = "SQLite local"
-elif database_url.startswith("postgres://") or database_url.startswith("postgresql://"):
+elif database_url.startswith("postgresql+psycopg2://"):
     engine = create_engine(
         database_url,
         pool_pre_ping=True,
