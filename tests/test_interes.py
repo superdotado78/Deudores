@@ -122,6 +122,42 @@ class TasaPorPeriodoTests(unittest.TestCase):
             session.close()
             engine.dispose()
 
+    def test_prestamos_con_deuda_pendiente_excluye_los_saldados(self):
+        engine, session = self.crear_sesion_temporal()
+        try:
+            hoy = date.today().isoformat()
+            saldado = app.Prestamo(
+                cliente="Saldado",
+                capital_inicial=100.0,
+                capital_actual=0.0,
+                tasa=0.0,
+                fecha_inicio=hoy,
+            )
+            pendiente = app.Prestamo(
+                cliente="Pendiente",
+                capital_inicial=100.0,
+                capital_actual=100.0,
+                tasa=0.0,
+                fecha_inicio=hoy,
+            )
+            session.add_all([saldado, pendiente])
+            session.commit()
+            session.add(app.Pago(
+                prestamo_id=saldado.id,
+                fecha=hoy,
+                monto=100.0,
+                interes_pagado=0.0,
+                capital_pagado=100.0,
+            ))
+            session.commit()
+
+            prestamos = app.obtener_prestamos_con_deuda_pendiente(session)
+
+            self.assertEqual([p.id for p, _ in prestamos], [pendiente.id])
+        finally:
+            session.close()
+            engine.dispose()
+
     def test_reconoce_excedente_de_pagos_antiguos_registrados_como_capital(self):
         engine, session = self.crear_sesion_temporal()
         try:

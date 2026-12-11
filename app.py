@@ -356,6 +356,16 @@ def calcular_estado(session, prestamo_id):
     return deuda_interes, capital_real, interes_mensual
 
 
+def obtener_prestamos_con_deuda_pendiente(session):
+    prestamos_pendientes = []
+    for prestamo in session.query(Prestamo).all():
+        estado = calcular_estado(session, prestamo.id)
+        deuda_interes, capital_real, _ = estado
+        if (deuda_interes or 0) + (capital_real or 0) > 0:
+            prestamos_pendientes.append((prestamo, estado))
+    return prestamos_pendientes
+
+
 def aplicar_pago(session, prestamo_id, monto_capital, monto_interes, fecha_pago):
     deuda_interes, capital_real, _ = calcular_estado(session, prestamo_id)
     monto_total = max(0.0, float(monto_capital or 0)) + max(0.0, float(monto_interes or 0))
@@ -444,13 +454,13 @@ session = get_session()
 # =================================================
 
 if menu == "Resumen":
-    prestamos = session.query(Prestamo).all()
+    prestamos = obtener_prestamos_con_deuda_pendiente(session)
 
     # Calcular próxima fecha de pago para cada préstamo y ordenar
     prestamos_con_fecha = []
-    for p in prestamos:
+    for p, estado in prestamos:
         prox_fecha = prox_fecha_pago(p.fecha_inicio)
-        prestamos_con_fecha.append((p, prox_fecha))
+        prestamos_con_fecha.append((p, prox_fecha, estado))
 
     # Ordenar por fecha de pago (más próximo primero)
     prestamos_con_fecha.sort(key=lambda x: x[1])
@@ -462,13 +472,9 @@ if menu == "Resumen":
     hoy = date.today()
     mes_actual = hoy.strftime("%Y-%m")
 
-    for p, prox_fecha in prestamos_con_fecha:
-        deuda_interes, capital_real, interes_mensual = calcular_estado(session, p.id)
-
-        # Omitir préstamos cuyo total (capital + interés) sea cero
+    for p, prox_fecha, estado in prestamos_con_fecha:
+        deuda_interes, capital_real, interes_mensual = estado
         total_prestamo = (capital_real or 0) + (deuda_interes or 0)
-        if total_prestamo <= 0:
-            continue
 
         data.append({
             "Cliente": p.cliente,
@@ -547,12 +553,11 @@ elif menu == "Nuevo préstamo":
 # =================================================
 
 elif menu == "Registrar pago":
-    prestamos = session.query(Prestamo).all()
+    prestamos = obtener_prestamos_con_deuda_pendiente(session)
     # Construir opciones mostrando estado: cliente, capital actual e interés pendiente
     opciones = {}
     estado_map = {}
-    for p in prestamos:
-        deuda_interes, capital_real, interes_mensual = calcular_estado(session, p.id)
+    for p, (deuda_interes, capital_real, interes_mensual) in prestamos:
         label = f"{p.cliente} | Capital: ${capital_real:.2f} | Interés pendiente: ${deuda_interes:.2f} (ID {p.id})"
         opciones[label] = p.id
         estado_map[p.id] = {
