@@ -216,12 +216,6 @@ def recalcular_prestamo(session, prestamo_id):
     session.commit()
 
 
-def periodo_clave(fecha):
-    if isinstance(fecha, str):
-        fecha = date.fromisoformat(fecha)
-    return fecha.strftime("%Y-%m")
-
-
 def obtener_fecha_corte(session, prestamo_id):
     ultimo_pago_con_capital = (
         session.query(Pago.fecha)
@@ -277,10 +271,13 @@ def capital_pagado_hasta_periodo(pagos_capital, periodo):
     if not pagos_capital:
         return 0.0
 
-    periodo_key = periodo_clave(periodo)
+    if isinstance(periodo, str):
+        periodo = date.fromisoformat(periodo)
+
     total = 0.0
     for pago in pagos_capital:
-        if periodo_clave(pago.fecha) < periodo_key:
+        fecha_pago = date.fromisoformat(pago.fecha)
+        if fecha_pago < periodo:
             total += float(pago.capital_pagado or 0)
     return total
 

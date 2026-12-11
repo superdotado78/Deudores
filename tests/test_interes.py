@@ -92,6 +92,48 @@ class TasaPorPeriodoTests(unittest.TestCase):
         finally:
             session.close()
 
+    def test_pago_antes_del_cobro_no_deja_interes_del_periodo_siguiente(self):
+        engine, session = self.crear_sesion_temporal()
+        try:
+            class BeforeDueDate(date):
+                @classmethod
+                def today(cls):
+                    return cls(2026, 5, 4)
+
+            class DueDate(date):
+                @classmethod
+                def today(cls):
+                    return cls(2026, 5, 5)
+
+            prestamo = app.Prestamo(
+                cliente="Liquidado antes del cobro",
+                capital_inicial=100.0,
+                capital_actual=100.0,
+                tasa=10.0,
+                fecha_inicio="2026-04-05",
+            )
+            session.add(prestamo)
+            session.commit()
+
+            with patch.object(app, "date", BeforeDueDate):
+                deuda_interes, capital_real, _ = app.calcular_estado(session, prestamo.id)
+                self.assertEqual((deuda_interes, capital_real), (0, 100.0))
+                app.aplicar_pago(
+                    session,
+                    prestamo.id,
+                    capital_real,
+                    deuda_interes,
+                    BeforeDueDate.today(),
+                )
+
+            with patch.object(app, "date", DueDate):
+                deuda_interes, capital_real, _ = app.calcular_estado(session, prestamo.id)
+
+            self.assertEqual(deuda_interes + capital_real, 0)
+        finally:
+            session.close()
+            engine.dispose()
+
     def test_pago_total_capturado_como_capital_liquida_intereses(self):
         engine, session = self.crear_sesion_temporal()
         try:
